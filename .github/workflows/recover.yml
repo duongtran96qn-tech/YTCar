@@ -1,0 +1,50 @@
+name: Recover YTCar
+on:
+  workflow_dispatch:
+  push:
+    branches: [recover-ytcar]
+    paths:
+      - '*.apk'
+      - 'tools/recover.sh'
+      - '.github/workflows/recover.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Decode manifest, resources and Dalvik code
+        run: bash tools/recover.sh decode
+      - name: Archive editable Apktool project
+        run: tar -C out -czf out/YTCar-apktool.tar.gz decoded
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: YTCar-apktool
+          path: out/YTCar-apktool.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+      - name: Rebuild from decoded source
+        run: bash tools/recover.sh build
+      - name: Decompile Java for reference
+        if: ${{ !cancelled() }}
+        run: bash tools/recover.sh java
+      - name: Archive Java reference
+        if: ${{ !cancelled() && hashFiles('out/reference/sources/**/*.java') != '' }}
+        run: tar -C out -czf out/YTCar-java.tar.gz reference jadx.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && hashFiles('out/YTCar-java.tar.gz') != '' }}
+        with:
+          name: YTCar-java
+          path: out/YTCar-java.tar.gz
+          if-no-files-found: error
+          compression-level: 0

@@ -1,0 +1,95 @@
+name: Verify YTCar signing secrets
+
+on:
+  push:
+    branches: [verify-ytcar-signing]
+    paths: ['.github/workflows/verify-signing.yml']
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.repository == 'duongtran96qn-tech/YTCar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Prepare the in-memory signing test
+        shell: bash
+        run: |
+          umask 077
+          cat > "$RUNNER_TEMP/CheckSigning.java" <<'JAVA'
+          import java.io.ByteArrayInputStream;
+          import java.security.*;
+          import java.security.cert.X509Certificate;
+          import java.util.*;
+
+          class CheckSigning {
+              // SHA-256 of the expected public signing certificate.
+              static final String EXPECTED = "359ed6064369afcb3383c5cedfad1c2bb1b08b765ca614bf6a0ae8fcdebb54d4";
+
+              static void fail(String reason) {
+                  System.out.println("::error::" + reason);
+                  System.exit(1);
+              }
+
+              public static void main(String[] args) {
+                  Map<String, String> env = System.getenv();
+                  boolean missing = false;
+                  for (String name : List.of("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")) {
+                      if (env.getOrDefault(name, "").isBlank()) {
+                          System.out.println("::error::Missing or empty " + name);
+                          missing = true;
+                      }
+                  }
+                  if (missing) System.exit(1);
+                  System.out.println("All four signing secrets are available.");
+
+                  String stage = "Decode KEYSTORE_BASE64";
+                  try {
+                      String encoded = env.get("KEYSTORE_BASE64").replace("\r", "").replace("\n", "");
+                      byte[] bytes = Base64.getDecoder().decode(encoded);
+                      stage = "Open the PKCS12 keystore with KEYSTORE_PASSWORD";
+                      KeyStore store = KeyStore.getInstance("PKCS12");
+                      store.load(new ByteArrayInputStream(bytes), env.get("KEYSTORE_PASSWORD").toCharArray());
+                      System.out.println("Keystore opened successfully.");
+
+                      stage = "Check KEY_ALIAS";
+                      String alias = env.get("KEY_ALIAS");
+                      if (!Collections.list(store.aliases()).contains(alias) || !store.isKeyEntry(alias))
+                          fail("KEY_ALIAS does not match a private key entry.");
+                      stage = "Check the signing certificate";
+                      X509Certificate cert = (X509Certificate) store.getCertificate(alias);
+                      String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(cert.getEncoded()));
+                      if (!EXPECTED.equals(sha256)) fail("The signing certificate does not match the expected certificate.");
+                      cert.checkValidity();
+                      System.out.println("Alias and signing certificate verified.");
+
+                      stage = "Unlock the private key with KEY_PASSWORD";
+                      PrivateKey key = (PrivateKey) store.getKey(alias, env.get("KEY_PASSWORD").toCharArray());
+                      stage = "Verify a signature over a random test message";
+                      byte[] message = new byte[32];
+                      new SecureRandom().nextBytes(message);
+                      Signature signer = Signature.getInstance("SHA256withRSA");
+                      signer.initSign(key);
+                      signer.update(message);
+                      byte[] signature = signer.sign();
+                      signer.initVerify(cert);
+                      signer.update(message);
+                      if (!signer.verify(signature)) fail("Signature verification failed.");
+                      System.out.println("Signing and verification passed.");
+                  } catch (Exception ignored) {
+                      // Do not print exception messages, which may contain sensitive input.
+                      fail("Failed step - " + stage);
+                  }
+              }
+          }
+          JAVA
+
+      - name: Validate all four secrets and the expected certificate
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: java "$RUNNER_TEMP/CheckSigning.java"

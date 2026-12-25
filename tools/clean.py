@@ -67,12 +67,9 @@ edit("layout/phone_home.xml", "26d60a465557f41bb9230c8ece1be0d8bc7c05e797c8fe4ae
 edit("layout/player.xml", "d29eaff0674998da9a4765c70d5957a6a0372e3f60f77e2726aab8f19e4e2fc9",
      [(12,14), (44,48)])
 edit("MainActivity", "632657414ea6287b018a7765140c982b0e1c65fc723a5d1e71e23a33aaafe4f6", [
-    # Old fields and activity-result launchers, retaining the Play update launcher.
-    16, 18, 24, 30, 32, 46, (50,62), (66,78), (104,114), (631,681),
-    # Remove manual update status and button writes. Retain the install listener,
-    # update priority, availability, completion dialog and error handling.
-    (945,972), (986,993), (1323,1334), (1360,1371), (1390,1412),
-    (1418,1428), (1455,1479), (1559,1568), (6385,6396), (6408,6419),
+    # Unused fields + launchers, including the update registration and callbacks.
+    16, 18, 24, (30,36), 46, (50,62), (66,78), (88,114), (631,703),
+    (7605,7615),
     # Permission summary in the voice callback, tab indicator fallback.
     2452, (3184,3194),
     # showOnly and updateTabs now index two panels instead of three.
@@ -81,11 +78,17 @@ edit("MainActivity", "632657414ea6287b018a7765140c982b0e1c65fc723a5d1e71e23a33aa
     # onCreate listeners for the deleted views only.
     (7630,7641), (7695,7800), (7815,7839), (7907,8029), (8077,8080),
     # Release references, time broadcasts, obsolete permission and settings refreshes.
-    (8113,8121), (8140,8147), (8321,8329), (8405,8410), (8435,8458), (8518,8529)
-], {626: ("0x0","0x1"), 5794: ("{v0, v1, v2}","{v1, v2}"),
+    (8113,8131), (8140,8147), (8321,8329), (8405,8410), (8435,8490), (8518,8529)
+], {5794: ("{v0, v1, v2}","{v1, v2}"),
     5807: ("0x3","0x2")})
 edit("ui/PlayerScreen", "107e52659248097386d543418a8bc7ed5ff168447702debb3fe76ce2a0d83541",
-     [(1665,1712), (6001,6014), (6022,6075), (7437,7449)])
+     [144,146,(1217,1284), (1665,1712), (1736,1738), (6001,6014), (6022,6075),
+      (6285,6288), (7437,7449), (7894,7902),
+      # Phone state reports must not mark the active tab as a background tab.
+      (4507,4511)])
+edit("ui/PlayerLayout","e4af8db0bbbbfb39c4186d8266384deb6fd15e2ecea668fada911e0e02f2d797",
+     [43,(1171,1175),(1404,1408)])
+drop_methods("ui/PlayerLayout","insideFullscreenGestureExclusion","setFullscreenGestureExclusion")
 edit("mod/MediaButtonHelper", "cd69b37afa0f9f330228bcff203670f7c4ce7918b98ba5c3c26dffbe831f8457",
      [(901,934)])
 # No live account flow exists in this input. The car created an unused store
@@ -104,10 +107,8 @@ drop_methods("mod/MediaButtonHelper", "cropSquareArtwork",
 drop_methods("ui/ViewStateStore", "write(Ljava/lang/String;J)V")
 drop_methods("ui/PlaybackWebView", "keepsPlayback")
 drop_methods("ui/PlaybackPreferences", "setFirstQrImage")
-drop_methods("waze/WazeOverlayPreferences", "snapSize", "setSize", "setDisplayType")
-drop_methods("waze/WazeBubbleView", "settingsPreview", "setMovable")
-drop_methods("waze/WazeSpeedClusterView", "minimumSpeed")
-
+from performance import optimize
+optimize(root, classes, original)
 # Fixed-point reachability for the changed activity and its compiler-generated
 # callbacks. Treat non-private framework entry points and UI callbacks as roots.
 # Follow private and synthetic methods by complete descriptor, not Java name.
@@ -144,7 +145,7 @@ def prune():
             classes[name] = method.sub(lambda m: "" if (name, m[2]) in blocks else m[0], classes[name])
 
 for name in list(classes):
-    if re.match(r"^(?:account/|AccountActivity(?:\$|$)|ui/(?:PhoneGreeting|ControlFade|DonationQr|DonationImageStore)(?:\$|$)|mod/MediaButtonHelper\$2(?:\$|$)|voice/VoiceCue|waze/Waze(?:PreviewFrameLayout|SizeMarksView|SizeSeekBar))", name):
+    if re.match(r"^(?:account/|AccountActivity(?:\$|$)|ui/(?:PhoneGreeting|ControlFade|DonationQr|DonationImageStore)(?:\$|$)|mod/MediaButtonHelper\$2(?:\$|$)|voice/VoiceCue|waze/)", name):
         del classes[name]
 prune()
 for name in classes:
@@ -159,12 +160,18 @@ for name in original:
 
 # Only the removed donation dialog used ZXing. No other classes may link it.
 zx = root / "smali/com/google/zxing"
+for rel in ("com/wazemod","com/google/android/play","com/google/android/gms/tasks"):
+    shutil.rmtree(root/"smali"/rel)
+(app/"waze").rmdir()
+for fn in ("app-update.properties","core-common.properties","play-services-tasks.properties"):
+    (root/"unknown"/fn).unlink()
 external = []
 for p in root.glob("smali*/**/*.smali"):
     if zx not in p.parents and app not in p.parents:
         external.append(p.read_text())
 other = "\n".join(external)
 allcode = other + "\n" + "\n".join(classes.values())
+assert not re.search(r"(?i)com/wazemod/|ytcar/waze/|com/google/android/(play/|gms/tasks/)|app-update",allcode)
 assert "Lcom/google/zxing/" not in allcode and "com.google.zxing." not in allcode
 n_zx = len(list(zx.rglob("*.smali")))
 shutil.rmtree(zx)
@@ -181,12 +188,18 @@ s, n = re.subn(r'(?m)^ +<activity [^\n]*"com\.otonoj1301\.ytcar\.AccountActivity
 assert n == 1
 s, n = re.subn(r'(?m)^ +<intent>\s*<action android:name="com\.wazemod\.api\.action\.REQUEST_ACCESS"/>\s*</intent>\n', "", s)
 assert n == 1
+s, n = re.subn(r'(?m)^ +<intent>\s*<action android:name="com\.wazemod\.api\.action\.BIND"/>\s*</intent>\n', "", s)
+assert n == 1
+s,n = re.subn(r'(?m)^ +<activity [^\n]*"com\.google\.android\.play\.core\.common\.PlayCoreDialogWrapperActivity"[^\n]*\n',"",s)
+assert n==1
 ET.fromstring(s)
 manifest.write_text(s)
+strings=res/"values/strings.xml"
+strings.write_text(strings.read_text().replace("Google, Waze, VTV","Google, VTV"))
 yml = root/"apktool.yml"
 version = yml.read_text()
 assert "versionCode: 1\n" in version and "versionName: 0.1.1\n" in version
-yml.write_text(version.replace("versionCode: 1\n","versionCode: 2\n").replace("versionName: 0.1.1\n","versionName: 0.1.2\n"))
+yml.write_text(version.replace("versionCode: 1\n","versionCode: 3\n").replace("versionName: 0.1.1\n","versionName: 0.1.3\n"))
 
 # Verify classes, method calls and field reads against the pre-edit symbol table.
 def symbols(src):
@@ -212,7 +225,7 @@ def check_symbols():
             if sig in before:
                 assert before[sig] == after[sig]
     for name in ("core/TermsAcceptance", "media/PlaybackService", "ui/GesturePreferences",
-                 "waze/WazeModClient", "core/VoiceCommandParser"):
+                 "core/VoiceCommandParser"):
         assert original[name] == classes[name]
 check_symbols()
 
@@ -226,10 +239,10 @@ initial = resources()
 r_field = re.compile(r"^\.field public static (?:final )?(\S+):I = (0x[0-9a-f]+)\n",re.M)
 owned = {v for name,data in classes.items() if name.startswith("R$")
          for key,v in r_field.findall(data)}
-extras = {("drawable","author_donate_qr"),("id","author_qr_thumb")}
+extras = {("drawable","author_donate_qr"),("id","author_qr_thumb"),("style","Theme.PlayCore.Transparent")}
 eligible = {(t,n) for (t,n),v in initial.items() if (v in owned or (t,n) in extras)
             and t in {"id","drawable","color","layout","string","style"}
-            and ("." not in n or n=="Theme.YTCar.Donate")}
+            and ("." not in n or n in ("Theme.YTCar.Donate","Theme.PlayCore.Transparent"))}
 # Resource constants declared in generated R classes are not consumers.
 non_r = "\n".join(p.read_text() for p in root.glob("smali*/**/*.smali")
                   if not re.fullmatch(r"R(\$.*)?",p.stem))
@@ -304,8 +317,15 @@ for name in ("MainActivity","ui/PlayerScreen"):
     used = {v for k,s in classes.items() if k==name or k.startswith(name+"$")
             for v in re.findall(prefix + r"R\$id;->(\w+):I",s)}
     assert not used-ids,(name, used-ids)
-for name in ("->checkForUpdate(Z)V","->showUpdateReady()V","->requestVoicePermission(",
-             "->setSwipeGesture(","WazeModClient;->start()V","->syncFullViewPlayback(",
+for name in ("->requestVoicePermission(",
+             "->setSwipeGesture(","->syncFullViewPlayback(",
              "MediaButtonHelper;->bindCarMicSetting(","->showTermsIfNeeded()V"):
     assert name in allcode,name
 print("Manifest, live controls, access checks, symbol and resource references verified")
+
+assert "play/core" not in allcode and "->checkForUpdate(" not in allcode
+# Exclude archived signatures and binary manifest belonging to the input APK.
+shutil.rmtree(root/"original",ignore_errors=True)
+for p in root.rglob("*"):
+    if p.is_file() and p.suffix in (".xml",".js",".properties",".smali"):
+        assert not re.search(rb"waze|playcore|bigpin_|app-update",p.read_bytes(),re.I), p

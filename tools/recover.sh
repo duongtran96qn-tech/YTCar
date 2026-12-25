@@ -21,6 +21,7 @@ case "${1:-}" in
     decode)
         sha256sum "$apk"
         apktool d "$apk" -o "$out/decoded"
+        python3 tools/rename_package.py "$out/decoded"
         python3 - <<'PY'
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -33,7 +34,7 @@ for node in manifest.findall("application/activity") + manifest.findall("applica
     print("Activity:", node.get("{http://schemas.android.com/apk/res/android}name"))
 files = list(root.glob("smali*/**/*.smali"))
 print("Smali classes:",len(files))
-print("App classes:",len(list(root.glob("smali*/"+pkg.replace(".","/")+"/**/*.smali"))))
+print("App classes:", len(list(root.glob("smali*/com/otonoj1301/ytcar/**/*.smali"))))
 with zipfile.ZipFile("YTCar-Custom-DNS (1).apk") as z:
     names=z.namelist()
 print("DEX:",[f for f in names if f.endswith(".dex")])
@@ -51,7 +52,7 @@ PY
             1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3
         unzip -qo "$out/tools/jadx.zip" -d "$out/tools/jadx"
         status=0
-        bash "$out/tools/jadx/bin/jadx" -j 3 --no-res -d "$out/reference" "$apk" > "$out/jadx.log" 2>&1 || status=$?
+        bash "$out/tools/jadx/bin/jadx" -j 3 --no-res -d "$out/reference" "${2:-$apk}" > "$out/jadx.log" 2>&1 || status=$?
         tail -10 "$out/jadx.log"
         count=$(find "$out/reference/sources" -name '*.java' | wc -l)
         echo "$count Java files (JADX exit code $status)"
@@ -60,5 +61,5 @@ PY
             echo "::warning::JADX reported errors. Some Java methods may be incomplete."
         fi
         ;;
-    *) echo "Usage: bash tools/recover.sh {decode|build [directory]|java}" >&2; exit 2 ;;
+    *) echo "Usage: bash tools/recover.sh {decode|build [directory]|java [apk]}" >&2; exit 2 ;;
 esac

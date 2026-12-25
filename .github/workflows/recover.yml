@@ -6,6 +6,7 @@ on:
     paths:
       - '*.apk'
       - 'tools/recover.sh'
+      - 'tools/rename_package.py'
       - '.github/workflows/recover.yml'
 
 permissions:
@@ -23,7 +24,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Decode manifest, resources and Dalvik code
+      - name: Decode YTCar and apply the new application ID
         run: bash tools/recover.sh decode
       - name: Archive editable Apktool project
         run: tar -C out -czf out/YTCar-apktool.tar.gz decoded
@@ -43,9 +44,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
-      - name: Decompile Java for reference
-        if: ${{ !cancelled() }}
-        run: bash tools/recover.sh java
+      - name: Decompile the rebuilt APK for Java reference
+        run: bash tools/recover.sh java out/YTCar-unsigned.apk
       - name: Archive Java reference
         if: ${{ !cancelled() && hashFiles('out/reference/sources/**/*.java') != '' }}
         run: tar -C out -czf out/YTCar-java.tar.gz reference jadx.log
@@ -83,7 +83,7 @@ jobs:
           echo "$tools" >> "$GITHUB_PATH"
           "$tools/aapt2" dump badging input/YTCar-unsigned.apk > "$RUNNER_TEMP/badging"
           package=$(awk -F"'" '/^package: name=/{print $2}' "$RUNNER_TEMP/badging")
-          if [[ "$package" != "com.ltdat.ytcar" ]]; then
+          if [[ "$package" != "com.duongtran.ytcar" ]]; then
             echo "::error::Unexpected Android package"
             exit 1
           fi
@@ -108,12 +108,12 @@ jobs:
           apksigner sign --ks "$store" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out YTCar-signed.apk aligned.apk
+            --out YTCar-duongtran-signed.apk aligned.apk
 
       - name: Verify alignment, signature and signing certificate
         run: |
           set -euo pipefail
-          apk=YTCar-signed.apk
+          apk=YTCar-duongtran-signed.apk
           zipalign -c -P 16 4 "$apk"
           unzip -tq "$apk"
           apksigner verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification"
@@ -128,6 +128,6 @@ jobs:
       - name: Upload the verified APK without a ZIP wrapper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: YTCar-signed.apk
+          path: YTCar-duongtran-signed.apk
           archive: false
           if-no-files-found: error

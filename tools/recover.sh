@@ -22,6 +22,7 @@ case "${1:-}" in
         sha256sum "$apk"
         apktool d "$apk" -o "$out/decoded"
         python3 tools/rename_package.py "$out/decoded"
+        python3 tools/clean.py "$out/decoded"
         python3 - <<'PY'
 from pathlib import Path
 import xml.etree.ElementTree as ET

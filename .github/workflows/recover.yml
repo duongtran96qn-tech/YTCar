@@ -1,12 +1,14 @@
-name: Recover YTCar
+name: YTCar clean build
 on:
   workflow_dispatch:
   push:
-    branches: [recover-ytcar]
+    branches: [clean-ytcar]
     paths:
       - '*.apk'
       - 'tools/recover.sh'
       - 'tools/rename_package.py'
+      - 'tools/clean.py'
+      - 'tools/phone_smoke.*'
       - '.github/workflows/recover.yml'
 
 permissions:
@@ -24,7 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Decode YTCar and apply the new application ID
+      - name: Decode and prune unused code, layouts and resources
         run: bash tools/recover.sh decode
       - name: Archive editable Apktool project
         run: tar -C out -czf out/YTCar-apktool.tar.gz decoded
@@ -60,7 +62,7 @@ jobs:
   sign:
     name: Sign and verify YTCar
     needs: recover
-    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/recover-ytcar'
+    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/clean-ytcar'
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 5
@@ -88,6 +90,7 @@ jobs:
             exit 1
           fi
           grep -E '^(package: name=|sdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
+          grep -q "versionCode='2'.*versionName='0.1.2'" "$RUNNER_TEMP/badging"
           "$tools/zipalign" -P 16 -f 4 input/YTCar-unsigned.apk aligned.apk
 
       - name: Sign with the YTCar release keystore
@@ -108,12 +111,12 @@ jobs:
           apksigner sign --ks "$store" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out YTCar-duongtran-signed.apk aligned.apk
+            --out YTCar-clean-0.1.2.apk aligned.apk
 
       - name: Verify alignment, signature and signing certificate
         run: |
           set -euo pipefail
-          apk=YTCar-duongtran-signed.apk
+          apk=YTCar-clean-0.1.2.apk
           zipalign -c -P 16 4 "$apk"
           unzip -tq "$apk"
           apksigner verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification"
@@ -128,6 +131,27 @@ jobs:
       - name: Upload the verified APK without a ZIP wrapper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: YTCar-duongtran-signed.apk
+          path: YTCar-clean-0.1.2.apk
           archive: false
           if-no-files-found: error
+
+  phone:
+    name: Android 14 offline smoke test
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: YTCar-clean-0.1.2.apk
+          path: input
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Check phone controls on a fresh emulator
+        run: bash tools/phone_smoke.sh

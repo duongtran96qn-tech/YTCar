@@ -32,3 +32,4 @@ sleep 5
 cp "$(find input -type f -print -quit)" /tmp/test.apk
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify /tmp/test.apk
 python3 -u tools/phone_smoke.py /tmp/test.apk
+bash tools/focus_probe.sh

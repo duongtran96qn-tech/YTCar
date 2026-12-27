@@ -3,7 +3,7 @@ from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
- for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT']:
+ for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel']:
   page=browser.new_page(has_touch=True,is_mobile=True)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -17,8 +17,34 @@ with sync_playwright() as p:
   document.querySelector('#open').onclick=()=>setTimeout(()=>{field.hidden=false;if(!delay)field.focus()},delay);
   document.querySelector('#exit').onclick=()=>{field.blur();setTimeout(()=>field.focus(),30)};
   </script>"""))
-  page.goto({'vtv':'https://vtvgo.vn/','tv360':'https://tv360.vn/','plain':'https://example.org/'}.get(mode,'https://m.youtube.com/'))
+  page.goto('https://www.google.com.vn/' if mode.startswith('google') else {'vtv':'https://vtvgo.vn/','tv360':'https://tv360.vn/','plain':'https://example.org/'}.get(mode,'https://m.youtube.com/'))
   page.evaluate('window.__YTCarCarMode='+str(mode!='phone').lower()+';window.delay='+str({'instant':0,'cancel':400,'timeout':2000}.get(mode,80)))
+  if mode in ('googleFirst','youtubeFirst','googleClick','googleCancel'):
+   page.evaluate("""mode => {
+    if(mode.startsWith('google')){
+      const t=document.createElement('textarea');
+      t.name='q';t.id='q';t.setAttribute('role','combobox');
+      field.replaceWith(t);window.field=t;
+    }
+    field.hidden=false;
+    if(mode!=='googleClick') window.addEventListener('click',e=>e.stopImmediatePropagation(),true);
+   }""",mode)
+   page.add_script_tag(content=js)
+   page.tap('#q')
+   page.wait_for_timeout(140)
+   first=page.evaluate('messages')
+   assert len(first)==1 and first[0].get('checkSearchFocus'),(mode,first,errors)
+   if mode=='googleCancel':
+    page.evaluate("YTCarPlayer.cancelSearch();field.focus()")
+    page.wait_for_timeout(350)
+    assert len(page.evaluate('messages'))==1
+   else:
+    page.evaluate("YTCarPlayer.setInput('Đà Nẵng',false)")
+    assert page.input_value('#q')=='Đà Nẵng'
+   assert not errors,errors
+   print('PASS',mode,flush=True)
+   page.close()
+   continue
   page.add_script_tag(content=js)
   page.wait_for_timeout(50)
   page.evaluate('''() => {
@@ -56,6 +82,8 @@ with sync_playwright() as p:
    assert not msgs(),(mode,msgs())
   else:
    assert len(msgs())==1,(mode,msgs(),errors)
+   if mode in ['vtv','tv360','plain']:assert not msgs()[0].get('checkSearchFocus')
+   if mode in ['instant','delay','svg']:assert msgs()[0].get('checkSearchFocus')
    if mode!="instant":assert page.evaluate("window.tapped"),mode
    if mode=='swapAfterOpen':page.evaluate("replaceBox()")
    if mode in ['transition','leaveYT']:

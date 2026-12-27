@@ -101,3 +101,127 @@ def patch_keyboard(root,c):
     s=once(s,"    background = !!enabled;", "    if (enabled) dismissInput();\n    background = !!enabled;")
     s=once(s,"    hostVisible = !!enabled;", "    if (!enabled) dismissInput();\n    hostVisible = !!enabled;")
     path.write_text(s)
+
+    # Only the validated car web-input path can schedule this operation.
+    key="ui/PlayerScreen"
+    call="    invoke-interface {v1, v0}, Lcom/otonoj1301/ytcar/ui/UiHost;->startInput(Landroid/widget/EditText;)V"
+    c[key]=once(c[key],call,"""    const-string v2, "checkSearchFocus"
+    invoke-virtual {v5, v2}, Lorg/json/JSONObject;->optBoolean(Ljava/lang/String;)Z
+    move-result v2
+    if-eqz v2, :ordinary_editor
+    instance-of v2, v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
+    if-eqz v2, :ordinary_editor
+    check-cast v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
+    invoke-virtual {v1, v0}, Lcom/otonoj1301/ytcar/car/YTCarActivity;->startSearchInput(Landroid/widget/EditText;)V
+    return-void
+    :ordinary_editor
+"""+call)
+    mark=".method private closePageInput()V\n    .locals 2"
+    c[key]=once(c[key],mark,mark+"""
+    iget-object v0, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->webInput:Landroid/widget/EditText;
+    instance-of v1, v0, Lcom/otonoj1301/ytcar/car/CarTextInput;
+    if-eqz v1, :hide_editor
+    check-cast v0, Lcom/otonoj1301/ytcar/car/CarTextInput;
+    invoke-virtual {v0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->cancelPendingInput()V
+    :hide_editor
+""")
+    c["car/YTCarActivity"]+="""
+.method public startSearchInput(Landroid/widget/EditText;)V
+    .locals 1
+    invoke-virtual {p0}, Lcom/otonoj1301/ytcar/car/YTCarActivity;->a()Lcom/google/android/gms/car/input/InputManager;
+    move-result-object v0
+    check-cast p1, Lcom/otonoj1301/ytcar/car/CarTextInput;
+    invoke-virtual {p1, v0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->queueSearchInput(Lcom/google/android/gms/car/input/InputManager;)V
+    return-void
+.end method
+"""
+    key="car/CarTextInput"
+    c[key]=once(c[key],"# direct methods",""".implements Ljava/lang/Runnable;
+.field private pendingManager:Lcom/google/android/gms/car/input/InputManager;
+.field private verifyAgain:Z
+
+# direct methods""")
+    # Wait for WebView to finish the tap and for the previously GONE editor
+    # to be laid out. A single follow-up checks AA ownership, not just focus.
+    c[key]+="""
+.method public cancelPendingInput()V
+    .locals 1
+    const/4 v0, 0x0
+    iput-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->pendingManager:Lcom/google/android/gms/car/input/InputManager;
+    invoke-virtual {p0, p0}, Landroid/view/View;->removeCallbacks(Ljava/lang/Runnable;)Z
+    return-void
+.end method
+
+.method public queueSearchInput(Lcom/google/android/gms/car/input/InputManager;)V
+    .locals 2
+    invoke-virtual {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->cancelPendingInput()V
+    iput-object p1, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->pendingManager:Lcom/google/android/gms/car/input/InputManager;
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->verifyAgain:Z
+    const-wide/16 v0, 0x40
+    invoke-virtual {p0, p0, v0, v1}, Landroid/view/View;->postDelayed(Ljava/lang/Runnable;J)Z
+    return-void
+.end method
+
+.method public run()V
+    .locals 4
+    iget-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->pendingManager:Lcom/google/android/gms/car/input/InputManager;
+    if-eqz v0, :done
+    invoke-virtual {p0}, Landroid/view/View;->isShown()Z
+    move-result v1
+    if-eqz v1, :done
+    invoke-virtual {p0}, Landroid/view/View;->isAttachedToWindow()Z
+    move-result v1
+    if-eqz v1, :done
+    :try_start
+    invoke-interface {v0}, Lcom/google/android/gms/car/input/InputManager;->isValid()Z
+    move-result v1
+    if-eqz v1, :retry
+    invoke-virtual {p0}, Landroid/view/View;->isFocused()Z
+    move-result v1
+    if-eqz v1, :focus
+    invoke-interface {v0}, Lcom/google/android/gms/car/input/InputManager;->isInputActive()Z
+    move-result v1
+    if-eqz v1, :focus
+    invoke-interface {v0, p0}, Lcom/google/android/gms/car/input/InputManager;->isCurrentCarEditable(Lcom/google/android/gms/car/input/CarEditable;)Z
+    move-result v1
+    if-nez v1, :done
+    :focus
+    invoke-virtual {p0}, Landroid/view/View;->requestFocus()Z
+    move-result v1
+    if-eqz v1, :retry
+    invoke-virtual {p0}, Landroid/view/View;->isFocused()Z
+    move-result v1
+    if-eqz v1, :retry
+    invoke-interface {v0, p0}, Lcom/google/android/gms/car/input/InputManager;->startInput(Lcom/google/android/gms/car/input/CarEditable;)V
+    :try_end
+    .catch Ljava/lang/IllegalStateException; {:try_start .. :try_end} :transient
+    goto :retry
+    :transient
+    move-exception v1
+    :retry
+    iget-boolean v1, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->verifyAgain:Z
+    if-nez v1, :done
+    iget-object v1, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->pendingManager:Lcom/google/android/gms/car/input/InputManager;
+    if-ne v1, v0, :done
+    const/4 v1, 0x1
+    iput-boolean v1, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->verifyAgain:Z
+    const-wide/16 v2, 0xdc
+    invoke-virtual {p0, p0, v2, v3}, Landroid/view/View;->postDelayed(Ljava/lang/Runnable;J)Z
+    return-void
+    :done
+    invoke-virtual {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->cancelPendingInput()V
+    return-void
+.end method
+"""
+    # Once typing starts, a retry would only interrupt composition.
+    key="ui/PlayerScreen"
+    mark=".method private setPageInput(Ljava/lang/String;Z)V\n    .locals 2"
+    c[key]=once(c[key],mark,mark+"""
+    iget-object v0, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->webInput:Landroid/widget/EditText;
+    instance-of v1, v0, Lcom/otonoj1301/ytcar/car/CarTextInput;
+    if-eqz v1, :write_text
+    check-cast v0, Lcom/otonoj1301/ytcar/car/CarTextInput;
+    invoke-virtual {v0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->cancelPendingInput()V
+    :write_text
+""")

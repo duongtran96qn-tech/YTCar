@@ -35,6 +35,7 @@
   }
   function resetSearch(blur) {
     stopWaiting();
+    down = null;
     ytEditing = false;
     if (ytCheck !== null) window.clearTimeout(ytCheck);
     ytCheck = null;
@@ -47,6 +48,10 @@
     resetSearch(false);
     if (hadEditor) emit({kind:'input', dismissInput:true});
   }
+  function needsSearchFocus(e) {
+    return (youtube() || /(^|\.)google\.(com|com\.vn|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(location.hostname)) &&
+      editable(e) && !!fieldHint(e);
+  }
   function openInput(e) {
     if (!editable(e) || background || !hostVisible) return;
     stopWaiting();
@@ -55,7 +60,7 @@
     if (!editable(e)) return;
     ytEditing = youtube() && !!ytSearchField(e);
     webField = e;
-    emit({kind:'input', text:e.isContentEditable ? e.textContent : e.value});
+    emit({kind:'input', checkSearchFocus:needsSearchFocus(e), text:e.isContentEditable ? e.textContent : e.value});
   }
   // A fresh tap, not a restored focus event, authorizes a single search.
   var textFields = 'input:not([type]),input[type=text],input[type=search],input[name="search_query"],textarea,[contenteditable=true],[role=searchbox]';
@@ -147,20 +152,51 @@
       var cancelled = waiting;
       stopWaiting();
       var e = ev.target;
-      down = inspectTap(e);
-      if (cancelled && down.kind === 1) down.kind = 0;
+      var nextTap = inspectTap(e);
+      nextTap.at = Date.now();
+      nextTap.direct = needsSearchFocus(e) ? e : null;
+      if (cancelled && nextTap.kind === 1) nextTap.kind = 0;
       if (webField && !webField.contains(e) && !editable(e)) dismissInput();
+      down = nextTap;
     }
     function activate(ev) {
       if (!ev.isTrusted || background || !hostVisible) return;
       var e = ev.target, intent = down || inspectTap(e);
       down = null;
+      if (intent.sent && webField === intent.sent) return;
       if (editable(e)) return openInput(e);
       if (intent.kind && !intent.hadField) awaitSearch(intent);
       else dismissInput();
     }
     // Window capture also sees sites that consume the click at document level.
     window.addEventListener('pointerdown', begin, true);
+    // Some first taps focus an editor but never dispatch click. Only accept
+    // focus from a recent, trusted tap; never re-open on passive refocus.
+    function confirmTap() {
+      var tap = down;
+      if (!tap || tap.sent || !tap.direct || Date.now() - tap.at > 650) return;
+      var e = document.activeElement;
+      if (!needsSearchFocus(e) || !visibleField(e)) return;
+      if (tap.direct !== e && tap.direct.isConnected && visibleField(tap.direct)) return;
+      tap.sent = e;
+      openInput(e);
+    }
+    window.addEventListener('focusin', function (ev) {
+      if (ev.isTrusted && down && down.released) confirmTap();
+    }, true);
+    window.addEventListener('pointerup', function (ev) {
+      if (!ev.isTrusted || !down || !down.direct) return;
+      var tap = down;
+      tap.released = true;
+      window.setTimeout(function () {
+        if (down !== tap || tap.sent || background || !hostVisible) return;
+        confirmTap();
+        if (!tap.sent && visibleField(tap.direct) && needsSearchFocus(tap.direct)) {
+          tap.sent = tap.direct;
+          openInput(tap.direct);
+        }
+      }, 48);
+    }, true);
     window.addEventListener('click', activate, true);
     window.addEventListener('pointercancel', function () { down = null; stopWaiting(); }, true);
     document.addEventListener('keydown', function (ev) {

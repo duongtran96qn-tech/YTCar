@@ -32,7 +32,7 @@
   // A fresh tap, not a restored focus event, authorizes a single search.
   var textFields = 'input:not([type]),input[type=text],input[type=search],input[name="search_query"],textarea,[contenteditable=true],[role=searchbox]';
   var searchHint = /search|magnif|t[iì]m\s*(ki[eế]m|tr[eê]n)|tìm\b|tra c[uứ]u|từ khóa|từ khoá|keyword|query|recherche|buscar|suche|検索|搜索|검색/i;
-  var rejectHint = /close|cancel|dismiss|delete|clear|go.back|quay lại|đóng|hủy|huỷ|xóa|xoá|voice|microphone|giọng nói|back.button|search.back|back.search/i;
+  var rejectHint = /\bback\b|\bexit\b|trở lại|thoát|close|cancel|dismiss|delete|clear|go.back|quay lại|đóng|hủy|huỷ|xóa|xoá|voice|microphone|giọng nói|back.button|search.back|back.search/i;
   function attr(e,k) { return e && e.getAttribute ? e.getAttribute(k) || '' : ''; }
   function hints(e) {
     return ['aria-label','title','id','class','placeholder','name','alt','data-icon','data-testid','href','xlink:href','src'].map(function(k){ return attr(e,k); }).join(' ');
@@ -100,9 +100,11 @@
     }
     function begin(ev) {
       if (!ev.isTrusted || background || !hostVisible) return;
+      var cancelled = waiting;
       stopWaiting();
       var e = ev.target;
       down = inspectTap(e);
+      if (cancelled && down.kind === 1) down.kind = 0;
       if (webField && !webField.contains(e) && !editable(e)) dismissInput();
     }
     function activate(ev) {

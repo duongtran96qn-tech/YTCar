@@ -3,7 +3,7 @@ from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
- for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly']:
+ for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly','googleDropped','googleAck','ytShadow','ytHistory','ytReadonly','ytSwallow']:
   page=browser.new_page(has_touch=True,is_mobile=True)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -19,6 +19,51 @@ with sync_playwright() as p:
   </script>"""))
   page.goto('https://www.google.com.vn/' if mode.startswith('google') else {'vtv':'https://vtvgo.vn/','tv360':'https://tv360.vn/','plain':'https://example.org/'}.get(mode,'https://m.youtube.com/'))
   page.evaluate('window.__YTCarCarMode='+str(mode!='phone').lower()+';window.delay='+str({'instant':0,'cancel':400,'timeout':2000}.get(mode,80)))
+  if mode in ('googleDropped','googleAck','ytShadow','ytHistory','ytReadonly','ytSwallow'):
+   page.evaluate("""mode=>{
+    const b = document.getElementById('open');
+    if(mode.startsWith('google')) {
+      field.hidden=false;
+      field.name='q';
+      window.__YTCarPageId='first';
+    } else {
+      b.onclick=()=>{
+        if(mode==='ytShadow'){
+          const host=document.createElement('ytm-searchbox');
+          document.body.appendChild(host);
+          host.attachShadow({mode:'open'}).appendChild(field);
+        }
+        if(mode==='ytHistory')window.dispatchEvent(new PopStateEvent('popstate'));
+        if(mode==='ytReadonly') {
+          field.readOnly=true;
+          field.onclick=()=>{field.readOnly=false;};
+        }
+        field.hidden=false;
+      };
+      if(mode==='ytSwallow'){
+        b.onpointerdown=()=>{setTimeout(()=>field.hidden=false,70)};
+        for(const name of ['click','pointerup'])window.addEventListener(name,e=>e.stopImmediatePropagation(),true);
+      }
+    }
+   }""",mode)
+   page.add_script_tag(content=js)
+   page.tap('#q' if mode.startswith('google') else '#open')
+   page.wait_for_timeout(380)
+   assert len(page.evaluate("messages"))==1,(mode,page.evaluate("messages"),errors)
+   if mode=='googleDropped':
+    page.evaluate("window.__YTCarPageId='second'")
+   else:
+    page.evaluate("YTCarPlayer.keyboardState('K7')")
+   page.wait_for_timeout(710)
+   messages=page.evaluate('messages')
+   assert len(messages)==(2 if mode=='googleDropped' else 1),(mode,messages)
+   if mode=='googleDropped':assert messages[-1]['pageId']=='second'
+   page.evaluate("YTCarPlayer.setInput('Đà Nẵng',false)")
+   assert page.evaluate('field.value')=='Đà Nẵng',(mode,errors)
+   assert not errors,errors
+   print('PASS',mode,flush=True)
+   page.close()
+   continue
   if mode in ('googleFirst','youtubeFirst','googleClick','googleCancel'):
    page.evaluate("""mode => {
     if(mode.startsWith('google')){
@@ -113,6 +158,7 @@ with sync_playwright() as p:
    if mode!="instant":assert page.evaluate("window.tapped"),mode
    if mode=='swapAfterOpen':page.evaluate("replaceBox()")
    if mode in ['transition','leaveYT']:
+    page.evaluate("YTCarPlayer.keyboardState('K7')")
     page.evaluate("document.dispatchEvent(new Event('yt-navigate-start'))")
     if mode=='leaveYT':page.evaluate('field.remove()')
     page.wait_for_timeout(320)

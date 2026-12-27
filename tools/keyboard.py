@@ -62,10 +62,12 @@ def patch_keyboard(root,c):
     end=s.index("  new MutationObserver(scheduleScan)",start)
     s=s[:start]+Path(__file__).with_name("search.js").read_text()+s[end:]
     s=once(s,"""      var e = document.activeElement;
-      if (!e || e.type === 'password') return;""","""      if (ytEditing) webField = currentYTField(webField);
+      if (!e || e.type === 'password') return;""","""      cancelAck();
+      if (ytEditing) webField = currentYTField(webField);
       var e = webField;
       if (!editable(e) || background || !hostVisible) { dismissInput(); return; }
       var active = document.activeElement;
+      if (active && e.getRootNode && e.getRootNode().activeElement === e) active = e;
       if (active && active !== e && active !== document.body && active !== document.documentElement) {
         if (!ytEditing || /^(INPUT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable) { dismissInput(); return; }
         e.focus({preventScroll:true});
@@ -114,6 +116,9 @@ def patch_keyboard(root,c):
     if-eqz v2, :ordinary_editor
     instance-of v2, v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
     if-eqz v2, :ordinary_editor
+    const-string v2, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K7')"
+    const/4 v4, 0x0
+    invoke-virtual {v3, v2, v4}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
     check-cast v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
     invoke-virtual {v1, v0, v3}, Lcom/otonoj1301/ytcar/car/YTCarActivity;->startSearchInput(Landroid/widget/EditText;Landroid/webkit/WebView;)V
     return-void
@@ -194,7 +199,11 @@ def patch_keyboard(root,c):
     :try_start
     invoke-interface {v0}, Lcom/google/android/gms/car/input/InputManager;->isValid()Z
     move-result v1
-    if-eqz v1, :retry
+    if-nez v1, :valid_manager
+    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K8')"
+    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    goto :retry
+    :valid_manager
     invoke-virtual {p0}, Landroid/view/View;->isFocused()Z
     move-result v1
     if-eqz v1, :focus

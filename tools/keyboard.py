@@ -1,4 +1,5 @@
 """AA test: retain CarEditable for the host, leave search UI to the page."""
+from pathlib import Path
 from xml.etree import ElementTree as ET
 from performance import once
 
@@ -59,42 +60,40 @@ def patch_keyboard(root,c):
     s=path.read_text()
     start=s.index("  document.addEventListener('focusin'")
     end=s.index("  new MutationObserver(scheduleScan)",start)
-    s=s[:start]+"""  var webField = null, openedAt = 0;
-  function editable(e) {
-    if (!e || e.disabled || e.readOnly || e.type === 'password' || e.isConnected === false) return false;
-    return e.isContentEditable || e.tagName === 'TEXTAREA' ||
-      (e.tagName === 'INPUT' && ['text','search','email','url','tel','number'].includes(e.type));
-  }
-  function dismissInput() {
-    if (!webField) return;
-    webField = null;
-    emit({kind:'input', dismissInput:true});
-  }
-  function openInput(e) {
-    if (!editable(e) || background || !hostVisible) return;
-    var now = Date.now();
-    if (webField === e && now - openedAt < 350) return;
-    webField = e;
-    openedAt = now;
-    emit({kind:'input', text:e.isContentEditable ? e.textContent : e.value});
-  }
-  document.addEventListener('focusin', function (event) {
-    openInput(event.target);
-  }, true);
-  document.addEventListener('click', function (event) {
-    if (event.isTrusted && event.target === document.activeElement) openInput(event.target);
-  }, true);
-  document.addEventListener('pointerdown', function (event) {
-    if (webField && !webField.contains(event.target) && !editable(event.target)) dismissInput();
-  }, true);
-  window.addEventListener('pagehide', dismissInput);
-"""+s[end:]
+    s=s[:start]+Path(__file__).with_name("search.js").read_text()+s[end:]
     s=once(s,"""      var e = document.activeElement;
       if (!e || e.type === 'password') return;""","""      var e = webField;
       if (!editable(e) || background || !hostVisible) { dismissInput(); return; }
       var active = document.activeElement;
       if (active && active !== e && active !== document.body && active !== document.documentElement) { dismissInput(); return; }""")
-    s=once(s,"""        e.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));""","""        webField = null;
+    s=once(s,"""        e.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));""","""        resetSearch(false);
         var proceed = e.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true}));""")
     s=once(s,"if (e.form && e.form.requestSubmit)","if (proceed && e.isConnected && e.form && e.form.requestSubmit)")
+    # Expose car mode before the bridge runs. v4 is scratch here.
+    client="ui/PlayerScreen$BrowserClient"
+    marker=r'    const-string v4, "\nwindow.__YTCarQuality = "'
+    c[client]=once(c[client],marker,r"""    const-string v4, "\nwindow.__YTCarCarMode = "
+    invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    iget-object v4, p0, Lcom/otonoj1301/ytcar/ui/PlayerScreen$BrowserClient;->this$0:Lcom/otonoj1301/ytcar/ui/PlayerScreen;
+    invoke-static {v4}, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->-$$Nest$fgethost(Lcom/otonoj1301/ytcar/ui/PlayerScreen;)Lcom/otonoj1301/ytcar/ui/UiHost;
+    move-result-object v4
+    invoke-interface {v4}, Lcom/otonoj1301/ytcar/ui/UiHost;->isCar()Z
+    move-result v4
+    invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Z)Ljava/lang/StringBuilder;
+    const-string v4, ";"
+    invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+"""+marker)
+    # Android Auto Back closes the editor and clears the web selection too.
+    marker="""    if-nez v0, :cond_3
+
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->closePageInput()V
+
+    return v1"""
+    c["ui/PlayerScreen"]=once(c["ui/PlayerScreen"],marker,marker.replace("    invoke-direct", """    const-string v0, "window.YTCarPlayer && window.YTCarPlayer.cancelSearch()"
+    invoke-direct {p0, v0}, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->javascript(Ljava/lang/String;)V
+    invoke-direct"""))
+    s=once(s,"    setBackground: setBackground,", """    cancelSearch: function () { resetSearch(true); },
+    setBackground: setBackground,""")
+    s=once(s,"    background = !!enabled;", "    if (enabled) dismissInput();\n    background = !!enabled;")
+    s=once(s,"    hostVisible = !!enabled;", "    if (!enabled) dismissInput();\n    hostVisible = !!enabled;")
     path.write_text(s)

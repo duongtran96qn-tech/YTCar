@@ -53,7 +53,7 @@
         if (!editable(e) || e.closest('[hidden],[aria-hidden="true"]')) continue;
         var r = e.getBoundingClientRect();
         if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight &&
-            r.right > 0 && r.left < innerWidth && getComputedStyle(e).visibility === 'visible')
+            r.right > 0 && r.left < innerWidth && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0')
           return openInput(e);
       }
       searchTimer = window.setTimeout(check, 40);
@@ -73,9 +73,6 @@
       if (editable(e)) return openInput(e);
       if (e.closest && searchButton(e) && youtube()) awaitSearch();
       else dismissInput();
-    }, true);
-    document.addEventListener('focusin', function (ev) {
-      if (waiting && editable(ev.target) && ev.target.matches(queryFields)) openInput(ev.target);
     }, true);
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' || ev.key === 'BrowserBack') dismissInput();

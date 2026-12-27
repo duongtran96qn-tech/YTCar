@@ -109,6 +109,8 @@ drop_methods("ui/PlaybackWebView", "keepsPlayback")
 drop_methods("ui/PlaybackPreferences", "setFirstQrImage")
 from performance import optimize
 optimize(root, classes, original)
+from keyboard import patch_keyboard
+patch_keyboard(root, classes)
 # Fixed-point reachability for the changed activity and its compiler-generated
 # callbacks. Treat non-private framework entry points and UI callbacks as roots.
 # Follow private and synthetic methods by complete descriptor, not Java name.
@@ -199,7 +201,7 @@ strings.write_text(strings.read_text().replace("Google, Waze, VTV","Google, VTV"
 yml = root/"apktool.yml"
 version = yml.read_text()
 assert "versionCode: 1\n" in version and "versionName: 0.1.1\n" in version
-yml.write_text(version.replace("versionCode: 1\n","versionCode: 3\n").replace("versionName: 0.1.1\n","versionName: 0.1.3\n"))
+yml.write_text(version.replace("versionCode: 1\n","versionCode: 4\n").replace("versionName: 0.1.1\n","versionName: 0.1.4\n"))
 
 # Verify classes, method calls and field reads against the pre-edit symbol table.
 def symbols(src):

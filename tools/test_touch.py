@@ -3,7 +3,7 @@ from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
- for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel']:
+ for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly']:
   page=browser.new_page(has_touch=True,is_mobile=True)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -34,6 +34,7 @@ with sync_playwright() as p:
    page.wait_for_timeout(140)
    first=page.evaluate('messages')
    assert len(first)==1 and first[0].get('checkSearchFocus'),(mode,first,errors)
+   assert page.evaluate("field.inputMode==='none'")
    if mode=='googleCancel':
     page.evaluate("YTCarPlayer.cancelSearch();field.focus()")
     page.wait_for_timeout(350)
@@ -41,6 +42,31 @@ with sync_playwright() as p:
    else:
     page.evaluate("YTCarPlayer.setInput('Đà Nẵng',false)")
     assert page.input_value('#q')=='Đà Nẵng'
+   assert not errors,errors
+   print('PASS',mode,flush=True)
+   page.close()
+   continue
+  if mode in ['youtubeConsumed','googleReadonly']:
+   page.evaluate("""mode=>{
+    const b=document.getElementById('open');
+    if(mode==='googleReadonly'){
+      const r=document.createElement('input');
+      r.name='q';r.readOnly=true;r.id='open';b.replaceWith(r);
+    }
+    window.addEventListener('click',ev=>{
+      ev.stopImmediatePropagation();
+      setTimeout(()=>{field.hidden=false;field.focus()},120)
+    },true);
+   }""",mode)
+   page.add_script_tag(content=js)
+   page.tap('#open')
+   page.wait_for_timeout(490)
+   assert len(page.evaluate('messages'))==1,(mode,page.evaluate('messages'),errors)
+   assert page.evaluate("field.inputMode==='none' && document.body.innerText.includes('K2')")
+   page.evaluate("YTCarPlayer.keyboardState('K4')")
+   assert page.evaluate("document.body.innerText.includes('K4')")
+   page.evaluate("YTCarPlayer.cancelSearch()")
+   assert page.evaluate("!field.hasAttribute('inputmode')")
    assert not errors,errors
    print('PASS',mode,flush=True)
    page.close()

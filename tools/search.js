@@ -23,7 +23,7 @@
       ytCheck = null;
       if (!ytEditing) return;
       var next = currentYTField(webField);
-      if (next) webField = next;
+      if (next) { webField = next; reserveIME(next); }
       else dismissInput();
     }, 240);
   }
@@ -33,7 +33,37 @@
     if (searchTimer !== null) window.clearTimeout(searchTimer);
     searchTimer = null;
   }
+  // Keep the web field editable, but leave the soft keyboard to the AA host.
+  var reserved = null, oldMode = null, badge = null, badgeTimer = null;
+  function releaseIME() {
+    if (reserved && reserved.getAttribute('inputmode') === 'none') {
+      if (oldMode === null) reserved.removeAttribute('inputmode');
+      else reserved.setAttribute('inputmode',oldMode);
+    }
+    reserved = null;
+  }
+  function reserveIME(e) {
+    if (!window.__YTCarCarMode || !needsSearchFocus(e) || !e.setAttribute || reserved === e) return;
+    releaseIME();
+    oldMode = e.getAttribute('inputmode');
+    reserved = e;
+    e.setAttribute('inputmode','none');
+  }
+  // Local, short-lived status only. Never place a query, URL or typed text here.
+  function keyboardState(code) {
+    if (!window.__YTCarCarMode || !document.createElement || !document.body ||
+        !/^K[0-6]$/.test(code) || !specialSite()) return;
+    if (!badge || !badge.isConnected) {
+      badge = document.createElement('span');
+      badge.style.cssText = 'position:fixed!important;top:54px!important;right:8px!important;z-index:2147483647!important;background:#15243c!important;color:white!important;font:600 15px sans-serif!important;padding:4px 9px!important;border-radius:6px!important;pointer-events:none!important';
+      document.body.appendChild(badge);
+    }
+    badge.textContent = code;
+    window.clearTimeout(badgeTimer);
+    badgeTimer = window.setTimeout(function(){ if (badge) badge.remove(); badge=null; },4200);
+  }
   function resetSearch(blur) {
+    releaseIME();
     stopWaiting();
     down = null;
     ytEditing = false;
@@ -41,25 +71,32 @@
     ytCheck = null;
     var old = webField;
     webField = null;
+    if (blur && old) keyboardState('K0');
     if (blur && old && document.activeElement === old) old.blur();
   }
   function dismissInput() {
     var hadEditor = !!webField;
     resetSearch(false);
+    if (hadEditor) keyboardState('K0');
     if (hadEditor) emit({kind:'input', dismissInput:true});
   }
+  function specialSite() {
+    return (youtube() || /(^|\.)google\.(com|com\.vn|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(location.hostname));
+  }
   function needsSearchFocus(e) {
-    return (youtube() || /(^|\.)google\.(com|com\.vn|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(location.hostname)) &&
-      editable(e) && !!fieldHint(e);
+    return specialSite() && editable(e) && !!fieldHint(e);
   }
   function openInput(e) {
     if (!editable(e) || background || !hostVisible) return;
     stopWaiting();
+    reserveIME(e);
     if (document.activeElement !== e) e.focus({preventScroll:true});
     if (youtube() && !editable(e)) e = currentYTField(null);
     if (!editable(e)) return;
     ytEditing = youtube() && !!ytSearchField(e);
     webField = e;
+    reserveIME(e);
+    if (needsSearchFocus(e)) keyboardState('K2');
     emit({kind:'input', checkSearchFocus:needsSearchFocus(e), text:e.isContentEditable ? e.textContent : e.value});
   }
   // A fresh tap, not a restored focus event, authorizes a single search.
@@ -114,6 +151,7 @@
         var rank = (fresh ? 8 : 0) + (named ? 4 : 0) + (focused ? 2 : 0) + 1;
         if (rank > score) { best = e; score = rank; }
       });
+      if (best) reserveIME(best);
       if (best && youtube() && ytSearchField(best)) {
         // A click may replace the field synchronously. Keep the request alive
         // until focus has settled, then explicitly request AA input once.
@@ -153,6 +191,13 @@
       stopWaiting();
       var e = ev.target;
       var nextTap = inspectTap(e);
+      if (specialSite() && e.readOnly && fieldHint(e) && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA')) {
+        nextTap.kind = 2;
+        nextTap.before = candidates();
+      }
+      if (specialSite() && (nextTap.kind === 2 || needsSearchFocus(e))) keyboardState('K1');
+      if (reserved && reserved !== e && !webField) releaseIME();
+      reserveIME(e);
       nextTap.at = Date.now();
       nextTap.direct = needsSearchFocus(e) ? e : null;
       if (cancelled && nextTap.kind === 1) nextTap.kind = 0;
@@ -163,8 +208,12 @@
       if (!ev.isTrusted || background || !hostVisible) return;
       var e = ev.target, intent = down || inspectTap(e);
       down = null;
-      if (intent.sent && webField === intent.sent) return;
+      if ((intent.sent && webField === intent.sent) || (intent.started && (waiting || webField))) return;
       if (editable(e)) return openInput(e);
+      if (specialSite() && intent.direct && !intent.hadField && !intent.direct.isConnected) {
+        intent.kind = 2;
+        intent.before = [];
+      }
       if (intent.kind && !intent.hadField) awaitSearch(intent);
       else dismissInput();
     }
@@ -181,11 +230,38 @@
       tap.sent = e;
       openInput(e);
     }
+    // Search sites can focus a replacement editor, or consume the click
+    // entirely after a touch. Watch the actual target of this one gesture.
+    function followGesture(tap) {
+      if (!tap || tap.sent || tap !== down || background || !hostVisible || webField || waiting ||
+          Date.now()-tap.at > 750) return;
+      var e = document.activeElement;
+      if (needsSearchFocus(e) && visibleField(e) &&
+          (tap.direct || tap.kind === 2 || tap.before.indexOf(e) < 0)) {
+        tap.sent = e;
+        openInput(e);
+      } else if (tap.kind && !tap.hadField && !tap.direct) {
+        tap.started = true;
+        awaitSearch(tap);
+      }
+    }
     window.addEventListener('focusin', function (ev) {
+      if (ev.isTrusted && specialSite() && down && down.released && !down.direct && down.kind) {
+        var pending = down;
+        window.setTimeout(function(){ followGesture(pending); },40);
+      }
       if (ev.isTrusted && down && down.released) confirmTap();
     }, true);
     window.addEventListener('pointerup', function (ev) {
-      if (!ev.isTrusted || !down || !down.direct) return;
+      if (!ev.isTrusted || !down) return;
+      if (!down.direct) {
+        if (specialSite() && down.kind && !down.hadField) {
+          var pending = down;
+          pending.released = true;
+          window.setTimeout(function(){ followGesture(pending); },85);
+        }
+        return;
+      }
       var tap = down;
       tap.released = true;
       window.setTimeout(function () {
@@ -198,7 +274,7 @@
       }, 48);
     }, true);
     window.addEventListener('click', activate, true);
-    window.addEventListener('pointercancel', function () { down = null; stopWaiting(); }, true);
+    window.addEventListener('pointercancel', function () { down = null; stopWaiting(); if (!webField) releaseIME(); }, true);
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' || ev.key === 'BrowserBack') dismissInput();
     },true);

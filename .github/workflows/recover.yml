@@ -2,7 +2,7 @@ name: YTCar AA search test
 on:
   workflow_dispatch:
   push:
-    branches: [aa-search-test]
+    branches: [aa-search-sites]
     paths:
       - '*.apk'
       - 'tools/recover.sh'
@@ -12,6 +12,7 @@ on:
       - 'tools/keyboard.py'
       - 'tools/search.js'
       - 'tools/test_search.cjs'
+      - 'tools/test_touch.py'
       - 'tools/phone_smoke.*'
       - '.github/workflows/recover.yml'
 
@@ -34,6 +35,11 @@ jobs:
         run: bash tools/recover.sh decode
       - name: Test car search input and keyboard dismissal with simulated page events
         run: node tools/test_search.cjs
+      - name: Exercise one-tap search with Chrome on isolated fixture pages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uitest"
+          "$RUNNER_TEMP/uitest/bin/pip" install -q playwright==1.51.0
+          "$RUNNER_TEMP/uitest/bin/python" -u tools/test_touch.py
       - name: Archive editable Apktool project
         run: tar -C out -czf out/YTCar-apktool.tar.gz decoded
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,7 +74,7 @@ jobs:
   sign:
     name: Sign and verify YTCar
     needs: recover
-    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/aa-search-test'
+    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/aa-search-sites'
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 5
@@ -96,7 +102,7 @@ jobs:
             exit 1
           fi
           grep -E '^(package: name=|sdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
-          grep -q "versionCode='5'.*versionName='0.1.5'" "$RUNNER_TEMP/badging"
+          grep -q "versionCode='6'.*versionName='0.1.6'" "$RUNNER_TEMP/badging"
           "$tools/zipalign" -P 16 -f 4 input/YTCar-unsigned.apk aligned.apk
 
       - name: Sign with the YTCar release keystore
@@ -117,12 +123,12 @@ jobs:
           apksigner sign --ks "$store" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out YTCar-AA-test-0.1.5.apk aligned.apk
+            --out YTCar-AA-test-0.1.6.apk aligned.apk
 
       - name: Verify alignment, signature and signing certificate
         run: |
           set -euo pipefail
-          apk=YTCar-AA-test-0.1.5.apk
+          apk=YTCar-AA-test-0.1.6.apk
           zipalign -c -P 16 4 "$apk"
           unzip -tq "$apk"
           apksigner verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification"
@@ -137,7 +143,7 @@ jobs:
       - name: Upload the verified APK without a ZIP wrapper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: YTCar-AA-test-0.1.5.apk
+          path: YTCar-AA-test-0.1.6.apk
           archive: false
           if-no-files-found: error
 
@@ -155,7 +161,7 @@ jobs:
           sparse-checkout: tools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: YTCar-AA-test-0.1.5.apk
+          name: YTCar-AA-test-0.1.6.apk
           path: input
           skip-decompress: true
           digest-mismatch: error

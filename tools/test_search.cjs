@@ -9,6 +9,7 @@ for(const mode of ['mounted','autoFocus','late','timeout','cancel','back','popst
  constructor(){this.type=mode=='password'?'password':'search';this.tagName='INPUT';this.readOnly=mode=='readonly';this.value='';this.isConnected=true;this.form={requestSubmit:()=>submits++}}
  set value(x){this.txt=x}get value(){return this.txt}
  closest(){return null} matches(){return true} contains(x){return x===this}
+ click(){this.clicked=true;fire('click',this)}
  getBoundingClientRect(){return {width:mode=='hidden'?0:250,height:34,left:20,right:270,top:10,bottom:44}}
  focus(){if(doc.activeElement===this)return;doc.activeElement=this;fire('focusin',this)}
  blur(){doc.activeElement=doc.body}
@@ -17,18 +18,19 @@ for(const mode of ['mounted','autoFocus','late','timeout','cancel','back','popst
  let doc={body:{closest:()=>null},documentElement:{},addEventListener:(k,f)=>on(h,k,f),getElementById:()=>null,querySelector:()=>null,querySelectorAll:s=>s.includes('search_query')?fields:[]}
  let ctx={URL,Event,KeyboardEvent:Event,HTMLInputElement:Field,HTMLTextAreaElement:Field,location:new URL(mode=='vtv'?'https://vtvgo.vn/':'https://m.youtube.com/'),document:doc,innerHeight:600,innerWidth:1200,getComputedStyle:()=>({visibility:'visible'}),MutationObserver:class{observe(){}},Date:{now:()=>now},addEventListener:(k,f)=>on(wh,k,f),setTimeout(fn,ms){timers.set(++seq,{fn,at:now+ms});return seq},clearTimeout:i=>timers.delete(i),__YTCarCarMode:mode!=='phone',YTCarBridge:{postMessage(x){let m=JSON.parse(x);if(m.kind==='input')log.push(m)}}}
  ctx.window=ctx;vm.runInNewContext(code,ctx);let api=ctx.YTCarPlayer;
- function tap(e){fire('pointerdown',e);fire('click',e)}
+ function tap(e){fire('pointerdown',e,wh);fire('click',e,wh)}
  tap(icon);
  if(mode==='cancel')tap(doc.body)
  if(mode==='late')tick(480)
  if(mode==='timeout')tick(2000)
  fields=[input];if(mode==='autoFocus')input.focus()
  tick(150)
- if(['timeout','cancel','form','phone','vtv','password','hidden','readonly'].includes(mode)){
+ if(['timeout','cancel','form','phone','password','hidden','readonly'].includes(mode)){
   input.focus();assert.equal(log.length,0,mode)
-  if(mode==='vtv'){tap(input);assert.equal(log.length,1)}
+
  }else{
   assert.equal(log.length,1,mode)
+  if(mode!=='autoFocus')assert(input.clicked,mode);
   api.setInput('Đà Nẵng',false);assert.equal(input.value,'Đà Nẵng')
   if(mode==='back')api.cancelSearch()
   else if(mode==='popstate')fire('popstate',null,wh)

@@ -29,51 +29,94 @@
     webField = e;
     emit({kind:'input', text:e.isContentEditable ? e.textContent : e.value});
   }
-  var queryFields = 'input[type="search"],input[name="search_query"],input#search,' +
-    'input.searchbox-input,input.ytSearchboxComponentInput,ytm-searchbox input,' +
-    'yt-searchbox input,ytm-searchbox-component input,[role="search"] input,' +
-    'input[placeholder*="Tìm kiếm"],input[placeholder*="Tìm trên YouTube"],input[placeholder*="Search"]';
-  function searchButton(target) {
-    var b = target.closest('button,[role="button"],yt-icon-button,a,#search-button,#search-button-narrow,.mobile-topbar-header-search-button,ytm-search-button-renderer');
-    if (!b || b.closest('form,[role="search"],ytm-searchbox,yt-searchbox,#search-icon-legacy,.searchbox-search-button')) return false;
-    if (b.closest('#search-button-narrow,.mobile-topbar-header-search-button,ytm-search-button-renderer')) return true;
-    var name = b.getAttribute('aria-label') || b.title || b.textContent || '';
-    return /^(search|search youtube|tìm kiếm|tìm trên youtube|tìm kiếm trên youtube)$/i.test(name.trim()) ||
-      b.id === 'search-button' || b.getAttribute('href') === '/search';
+  // A fresh tap, not a restored focus event, authorizes a single search.
+  var textFields = 'input:not([type]),input[type=text],input[type=search],input[name="search_query"],textarea,[contenteditable=true],[role=searchbox]';
+  var searchHint = /search|magnif|t[iì]m\s*(ki[eế]m|tr[eê]n)|tìm\b|tra c[uứ]u|từ khóa|từ khoá|keyword|query|recherche|buscar|suche|検索|搜索|검색/i;
+  var rejectHint = /close|cancel|dismiss|delete|clear|go.back|quay lại|đóng|hủy|huỷ|xóa|xoá|voice|microphone|giọng nói|back.button|search.back|back.search/i;
+  function attr(e,k) { return e && e.getAttribute ? e.getAttribute(k) || '' : ''; }
+  function hints(e) {
+    return ['aria-label','title','id','class','placeholder','name','alt','data-icon','data-testid','href','xlink:href','src'].map(function(k){ return attr(e,k); }).join(' ');
   }
-  function awaitSearch() {
+  function fieldHint(e) {
+    return e.type === 'search' || attr(e,'role') === 'searchbox' ||
+      /^(q|s|kw|query)$/i.test(attr(e,'name')) || searchHint.test(hints(e)) ||
+      e.closest('[role=search],ytm-searchbox,yt-searchbox,[class*="search" i],[id*="search" i]');
+  }
+  function visibleField(e) {
+    if (!editable(e) || e.closest('[hidden],[inert],[aria-hidden=true]')) return false;
+    var r = e.getBoundingClientRect(), css = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight &&
+      r.right > 0 && r.left < innerWidth && css.visibility === 'visible' && css.opacity !== '0' &&
+      (!e.checkVisibility || e.checkVisibility({opacityProperty:true,visibilityProperty:true}));
+  }
+  function candidates() {
+    return Array.from(document.querySelectorAll(textFields)).filter(visibleField);
+  }
+  function classify(t) {
+    var b = t.closest('button,[role=button],a,yt-icon-button,ytm-search-button-renderer,.mobile-topbar-header-search-button') || t;
+    var desc = hints(b) + ' ' + hints(t) + ' ' + (b.textContent || '').trim().slice(0,70);
+    var graphic = b.querySelector && b.querySelector('svg use,svg,img,i,[data-icon]');
+    if (graphic) desc += ' ' + hints(graphic);
+    if (rejectHint.test(desc) || b.type === 'submit' && b.form ||
+        b.closest('form [type=submit],#search-icon-legacy,.searchbox-search-button')) return 0;
+    if (searchHint.test(desc) || b.closest('ytm-search-button-renderer,.mobile-topbar-header-search-button,#search-button-narrow')) return 2;
+    // Unlabelled magnifiers are accepted only when they reveal a search field.
+    if (graphic || t.closest('svg,img,i,[role=img],button,[role=button],a') ||
+        /icon|btn|button/i.test(desc) || getComputedStyle(b).cursor === 'pointer') return 1;
+    return 0;
+  }
+  function awaitSearch(intent) {
     stopWaiting();
     waiting = true;
     var deadline = Date.now() + 1800;
     function check() {
       if (!waiting || background || !hostVisible || Date.now() > deadline) return stopWaiting();
-      var fields = document.querySelectorAll(queryFields);
-      for (var i=0; i<fields.length; i++) {
-        var e = fields[i];
-        if (!editable(e) || e.closest('[hidden],[aria-hidden="true"]')) continue;
-        var r = e.getBoundingClientRect();
-        if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight &&
-            r.right > 0 && r.left < innerWidth && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0')
-          return openInput(e);
+      var best = null, score = 0;
+      candidates().forEach(function(e) {
+        var fresh = intent.before.indexOf(e) < 0, named = !!fieldHint(e);
+        var focused = document.activeElement === e;
+        if (intent.kind === 1 && !(fresh && (named || (intent.icon && focused) || (intent.icon && e.tagName === 'INPUT' && e.type === 'text' && !e.autocomplete)))) return;
+        if (!fresh && (!named || intent.hadField || intent.inForm)) return;
+        if (fresh && !named && !focused && !/^(text|search)$/.test(e.type)) return;
+        var rank = (fresh ? 8 : 0) + (named ? 4 : 0) + (focused ? 2 : 0) + 1;
+        if (rank > score) { best = e; score = rank; }
+      });
+      if (best) {
+        stopWaiting();
+        if (document.activeElement !== best && best.click) best.click();
+        if (visibleField(best)) openInput(best);
+        return;
       }
-      searchTimer = window.setTimeout(check, 40);
+      searchTimer = window.setTimeout(check, 55);
     }
-    // Let the site's button handler mount its search UI first.
     searchTimer = window.setTimeout(check, 0);
   }
   if (window.__YTCarCarMode) {
-    document.addEventListener('pointerdown', function (ev) {
-      if (!ev.isTrusted) return;
-      stopWaiting();
-      if (webField && !webField.contains(ev.target) && !editable(ev.target)) dismissInput();
-    }, true);
-    document.addEventListener('click', function (ev) {
+    var down = null;
+    function inspectTap(t) {
+      var kind = t && t.closest && !editable(t) ? classify(t) : 0;
+      return {kind:kind, before:kind ? candidates() : [], hadField:!!webField,
+              inForm:kind && !!t.closest('form,[role=search]'), icon:kind && !!t.closest('svg,img,i,[role=img]')};
+    }
+    function begin(ev) {
       if (!ev.isTrusted || background || !hostVisible) return;
+      stopWaiting();
       var e = ev.target;
+      down = inspectTap(e);
+      if (webField && !webField.contains(e) && !editable(e)) dismissInput();
+    }
+    function activate(ev) {
+      if (!ev.isTrusted || background || !hostVisible) return;
+      var e = ev.target, intent = down || inspectTap(e);
+      down = null;
       if (editable(e)) return openInput(e);
-      if (e.closest && searchButton(e) && youtube()) awaitSearch();
+      if (intent.kind && !intent.hadField) awaitSearch(intent);
       else dismissInput();
-    }, true);
+    }
+    // Window capture also sees sites that consume the click at document level.
+    window.addEventListener('pointerdown', begin, true);
+    window.addEventListener('click', activate, true);
+    window.addEventListener('pointercancel', function () { down = null; stopWaiting(); }, true);
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' || ev.key === 'BrowserBack') dismissInput();
     },true);

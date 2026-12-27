@@ -11,6 +11,7 @@ on:
       - 'tools/performance.py'
       - 'tools/keyboard.py'
       - 'tools/search.js'
+      - 'tools/test_search.cjs'
       - 'tools/phone_smoke.*'
       - '.github/workflows/recover.yml'
 
@@ -31,6 +32,8 @@ jobs:
           java-version: '21'
       - name: Decode and prune unused code, layouts and resources
         run: bash tools/recover.sh decode
+      - name: Test car search input and keyboard dismissal with simulated page events
+        run: node tools/test_search.cjs
       - name: Archive editable Apktool project
         run: tar -C out -czf out/YTCar-apktool.tar.gz decoded
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

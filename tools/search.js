@@ -355,7 +355,7 @@
       if (ev.key === 'Escape' || ev.key === 'BrowserBack') dismissInput();
     },true);
     window.addEventListener('popstate',function () {
-      if (ytSettling || (youtube() && armTimer !== null && !webField)) return;
+      if (ytSettling || (youtube() && (armTimer !== null || waiting) && !webField)) return;
       if (ytEditing && /search|results/.test(location.pathname)) return reviewYTEditor();
       dismissInput();
     });

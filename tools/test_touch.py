@@ -3,11 +3,11 @@ from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
- for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly','googleDropped','googleAck','ytShadow','ytHistory','ytReadonly','ytSwallow']:
+ for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly','googleDropped','googleAck','ytShadow','ytHistory','ytUnknownHistory','ytReadonly','ytSwallow']:
   page=browser.new_page(has_touch=True,is_mobile=True)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
-  page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><body>
+  page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><meta charset="utf-8"><body>
   <button id="open" aria-label="Tìm kiếm"><span>icon</span></button>
   <button id="exit">Back</button>
   <input type="search" hidden id="q" placeholder="Tìm trên YouTube">
@@ -19,7 +19,7 @@ with sync_playwright() as p:
   </script>"""))
   page.goto('https://www.google.com.vn/' if mode.startswith('google') else {'vtv':'https://vtvgo.vn/','tv360':'https://tv360.vn/','plain':'https://example.org/'}.get(mode,'https://m.youtube.com/'))
   page.evaluate('window.__YTCarCarMode='+str(mode!='phone').lower()+';window.delay='+str({'instant':0,'cancel':400,'timeout':2000}.get(mode,80)))
-  if mode in ('googleDropped','googleAck','ytShadow','ytHistory','ytReadonly','ytSwallow'):
+  if mode in ('googleDropped','googleAck','ytShadow','ytHistory','ytUnknownHistory','ytReadonly','ytSwallow'):
    page.evaluate("""mode=>{
     const b = document.getElementById('open');
     if(mode.startsWith('google')) {
@@ -27,13 +27,14 @@ with sync_playwright() as p:
       field.name='q';
       window.__YTCarPageId='first';
     } else {
+      if(mode==='ytUnknownHistory')b.removeAttribute('aria-label');
       b.onclick=()=>{
         if(mode==='ytShadow'){
           const host=document.createElement('ytm-searchbox');
           document.body.appendChild(host);
           host.attachShadow({mode:'open'}).appendChild(field);
         }
-        if(mode==='ytHistory')window.dispatchEvent(new PopStateEvent('popstate'));
+        if(mode==='ytHistory'||mode==='ytUnknownHistory')window.dispatchEvent(new PopStateEvent('popstate'));
         if(mode==='ytReadonly') {
           field.readOnly=true;
           field.onclick=()=>{field.readOnly=false;};
@@ -49,7 +50,7 @@ with sync_playwright() as p:
    page.add_script_tag(content=js)
    page.tap('#q' if mode.startswith('google') else '#open')
    page.wait_for_timeout(380)
-   assert len(page.evaluate("messages"))==1,(mode,page.evaluate("messages"),errors)
+   assert len(page.evaluate("messages"))==1,(mode,page.evaluate("messages"),errors,page.evaluate("[document.body.innerText,field.hidden,field.readOnly,document.activeElement.tagName]"))
    if mode=='googleDropped':
     page.evaluate("window.__YTCarPageId='second'")
    else:

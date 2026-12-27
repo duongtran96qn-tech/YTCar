@@ -5,13 +5,39 @@
     return e.isContentEditable || e.tagName === 'TEXTAREA' ||
       (e.tagName === 'INPUT' && ['text','search','email','url','tel','number'].includes(e.type));
   }
+  // YouTube can rebuild the search box during focus and SPA transitions.
+  // Keep the car editor tied to the visible search box, never a stale node.
+  var ytEditing = false, ytCheck = null, ytSettling = false;
+  function ytSearchField(e) {
+    return e && e.tagName === 'INPUT' && (e.type === 'text' || e.type === 'search') &&
+      visibleField(e) && fieldHint(e);
+  }
+  function currentYTField(previous) {
+    if (ytSearchField(document.activeElement)) return document.activeElement;
+    if (ytSearchField(previous)) return previous;
+    return candidates().find(ytSearchField) || null;
+  }
+  function reviewYTEditor() {
+    if (!ytEditing || ytCheck !== null) return;
+    ytCheck = window.setTimeout(function () {
+      ytCheck = null;
+      if (!ytEditing) return;
+      var next = currentYTField(webField);
+      if (next) webField = next;
+      else dismissInput();
+    }, 240);
+  }
   function stopWaiting() {
+    ytSettling = false;
     waiting = false;
     if (searchTimer !== null) window.clearTimeout(searchTimer);
     searchTimer = null;
   }
   function resetSearch(blur) {
     stopWaiting();
+    ytEditing = false;
+    if (ytCheck !== null) window.clearTimeout(ytCheck);
+    ytCheck = null;
     var old = webField;
     webField = null;
     if (blur && old && document.activeElement === old) old.blur();
@@ -25,7 +51,9 @@
     if (!editable(e) || background || !hostVisible) return;
     stopWaiting();
     if (document.activeElement !== e) e.focus({preventScroll:true});
+    if (youtube() && !editable(e)) e = currentYTField(null);
     if (!editable(e)) return;
+    ytEditing = youtube() && !!ytSearchField(e);
     webField = e;
     emit({kind:'input', text:e.isContentEditable ? e.textContent : e.value});
   }
@@ -76,11 +104,27 @@
         var fresh = intent.before.indexOf(e) < 0, named = !!fieldHint(e);
         var focused = document.activeElement === e;
         if (intent.kind === 1 && !(fresh && (named || (intent.icon && focused) || (intent.icon && e.tagName === 'INPUT' && e.type === 'text' && !e.autocomplete)))) return;
-        if (!fresh && (!named || intent.hadField || intent.inForm)) return;
+        if (!fresh && (!named || intent.hadField || intent.inForm) && !(intent.activated && ytSearchField(e))) return;
         if (fresh && !named && !focused && !/^(text|search)$/.test(e.type)) return;
         var rank = (fresh ? 8 : 0) + (named ? 4 : 0) + (focused ? 2 : 0) + 1;
         if (rank > score) { best = e; score = rank; }
       });
+      if (best && youtube() && ytSearchField(best)) {
+        // A click may replace the field synchronously. Keep the request alive
+        // until focus has settled, then explicitly request AA input once.
+        if (!intent.activated) {
+          intent.activated = true;
+          ytSettling = true;
+          if (document.activeElement !== best && best.click) best.click();
+          if (!waiting) return;
+          var live = currentYTField(best);
+          if (live && document.activeElement !== live) live.focus({preventScroll:true});
+          if (waiting) searchTimer = window.setTimeout(check, 65);
+          return;
+        }
+        var target = currentYTField(best);
+        if (target) return openInput(target);
+      }
       if (best) {
         stopWaiting();
         if (document.activeElement !== best && best.click) best.click();
@@ -122,9 +166,15 @@
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' || ev.key === 'BrowserBack') dismissInput();
     },true);
-    window.addEventListener('popstate',dismissInput);
+    window.addEventListener('popstate',function () {
+      if (ytSettling) return;
+      if (ytEditing && /search|results/.test(location.pathname)) return reviewYTEditor();
+      dismissInput();
+    });
     window.addEventListener('pagehide',dismissInput);
+    if (youtube()) document.addEventListener('yt-navigate-finish', reviewYTEditor);
     document.addEventListener('yt-navigate-start', function () {
-      if (webField) dismissInput();
+      if (ytEditing) reviewYTEditor();
+      else if (webField) dismissInput();
     });
   }

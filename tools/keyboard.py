@@ -62,10 +62,14 @@ def patch_keyboard(root,c):
     end=s.index("  new MutationObserver(scheduleScan)",start)
     s=s[:start]+Path(__file__).with_name("search.js").read_text()+s[end:]
     s=once(s,"""      var e = document.activeElement;
-      if (!e || e.type === 'password') return;""","""      var e = webField;
+      if (!e || e.type === 'password') return;""","""      if (ytEditing) webField = currentYTField(webField);
+      var e = webField;
       if (!editable(e) || background || !hostVisible) { dismissInput(); return; }
       var active = document.activeElement;
-      if (active && active !== e && active !== document.body && active !== document.documentElement) { dismissInput(); return; }""")
+      if (active && active !== e && active !== document.body && active !== document.documentElement) {
+        if (!ytEditing || /^(INPUT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable) { dismissInput(); return; }
+        e.focus({preventScroll:true});
+      }""")
     s=once(s,"""        e.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));""","""        resetSearch(false);
         var proceed = e.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true}));""")
     s=once(s,"if (e.form && e.form.requestSubmit)","if (proceed && e.isConnected && e.form && e.form.requestSubmit)")

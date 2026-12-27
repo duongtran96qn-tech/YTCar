@@ -3,7 +3,7 @@ from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
- for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain']:
+ for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT']:
   page=browser.new_page(has_touch=True,is_mobile=True)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -35,15 +35,40 @@ with sync_playwright() as p:
    page.evaluate("field.type='text';field.removeAttribute('placeholder')")
   if mode=='tv360':
    page.evaluate("field.type='text';field.placeholder='Tìm kiếm chương trình'")
+  page.evaluate("""mode => {
+    window.replaceBox = () => {
+      const fresh=field.cloneNode(true);
+      field.replaceWith(fresh);
+      window.field=fresh;
+      fresh.focus();
+    };
+    if (mode==='swap') field.addEventListener('click', replaceBox);
+    if (mode==='lateSwap') field.addEventListener('focus', () => {
+      field.remove();
+      setTimeout(()=>{document.body.appendChild(field);replaceBox()},100);
+    }, {once:true});
+  }""",mode)
   page.tap('#open svg' if mode in ['svg','tv360','plain'] else '#open')
   if mode=='cancel':page.tap('#exit')
-  page.wait_for_timeout(2100 if mode=='timeout' else 500 if mode=='cancel' else 220)
+  page.wait_for_timeout(2100 if mode=='timeout' else 500 if mode=='cancel' else 420)
   def msgs():return page.evaluate('messages')
   if mode in ['phone','cancel','timeout']:
    assert not msgs(),(mode,msgs())
   else:
    assert len(msgs())==1,(mode,msgs(),errors)
    if mode!="instant":assert page.evaluate("window.tapped"),mode
+   if mode=='swapAfterOpen':page.evaluate("replaceBox()")
+   if mode in ['transition','leaveYT']:
+    page.evaluate("document.dispatchEvent(new Event('yt-navigate-start'))")
+    if mode=='leaveYT':page.evaluate('field.remove()')
+    page.wait_for_timeout(320)
+    if mode=='leaveYT':
+     assert len(msgs())==2 and msgs()[-1].get("dismissInput"),msgs()
+     assert not errors,errors
+     print("PASS",mode,flush=True)
+     page.close()
+     continue
+    assert len(msgs())==1,msgs()
    page.evaluate("YTCarPlayer.setInput('Đà Nẵng',false)")
    assert page.input_value('#q')=='Đà Nẵng'
    if mode=='back':page.evaluate('YTCarPlayer.cancelSearch()')

@@ -1,6 +1,6 @@
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const code=fs.readFileSync(process.argv[2] || 'out/decoded/assets/player-bridge.js','utf8')
-for(const mode of ['mounted','autoFocus','late','timeout','cancel','back','popstate','submit','outside','phone','vtv','reopen','password','hidden','readonly','form']){
+for(const mode of process.argv.slice(3).length ? process.argv.slice(3) : ['swap','transition','swapAfterOpen','mounted','autoFocus','late','timeout','cancel','back','popstate','submit','outside','phone','vtv','reopen','password','hidden','readonly','form']){
  let now=0, seq=0, timers=new Map, log=[], fired=[], submits=0, h={}, wh={};
  function on(m,k,f){(m[k]??=[]).push(f)}
  function fire(k,target,handlers=h){for(let f of handlers[k]||[])f({target,isTrusted:true})}
@@ -9,7 +9,9 @@ for(const mode of ['mounted','autoFocus','late','timeout','cancel','back','popst
  constructor(){this.type=mode=='password'?'password':'search';this.tagName='INPUT';this.readOnly=mode=='readonly';this.value='';this.isConnected=true;this.form={requestSubmit:()=>submits++}}
  set value(x){this.txt=x}get value(){return this.txt}
  closest(){return null} matches(){return true} contains(x){return x===this}
- click(){this.clicked=true;fire('click',this)}
+ click(){this.clicked=true;
+ if(mode==='swap' && !this.replaced){this.isConnected=false;input=new Field();input.replaced=true;input.clicked=true;fields=[input]}
+ fire('click',this)}
  getBoundingClientRect(){return {width:mode=='hidden'?0:250,height:34,left:20,right:270,top:10,bottom:44}}
  focus(){if(doc.activeElement===this)return;doc.activeElement=this;fire('focusin',this)}
  blur(){doc.activeElement=doc.body}
@@ -31,6 +33,8 @@ for(const mode of ['mounted','autoFocus','late','timeout','cancel','back','popst
  }else{
   assert.equal(log.length,1,mode)
   if(mode!=='autoFocus')assert(input.clicked,mode);
+  if(mode==='transition'){fire('yt-navigate-start',doc);tick(310);assert.equal(log.length,1,mode)}
+  if(mode==='swapAfterOpen'){input.isConnected=false;input=new Field();fields=[input];input.focus()}
   api.setInput('Đà Nẵng',false);assert.equal(input.value,'Đà Nẵng')
   if(mode==='back')api.cancelSearch()
   else if(mode==='popstate')fire('popstate',null,wh)

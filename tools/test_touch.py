@@ -1,6 +1,7 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 js=Path("out/decoded/assets/player-bridge.js").read_text()
+assert 'keyboardState' not in js and 'badgeTimer' not in js
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='chrome')
  for mode in ['instant','delay','cancel','back','submit','phone','outside','timeout','vtv','svg','tv360','plain','swap','lateSwap','transition','swapAfterOpen','leaveYT','googleFirst','youtubeFirst','googleClick','googleCancel','youtubeConsumed','googleReadonly','googleDropped','googleAck','ytShadow','ytHistory','ytUnknownHistory','ytReadonly','ytSwallow']:
@@ -54,7 +55,7 @@ with sync_playwright() as p:
    if mode=='googleDropped':
     page.evaluate("window.__YTCarPageId='second'")
    else:
-    page.evaluate("YTCarPlayer.keyboardState('K7')")
+    page.evaluate("YTCarPlayer.acknowledgeInput()")
    page.wait_for_timeout(710)
    messages=page.evaluate('messages')
    assert len(messages)==(2 if mode=='googleDropped' else 1),(mode,messages)
@@ -108,9 +109,9 @@ with sync_playwright() as p:
    page.tap('#open')
    page.wait_for_timeout(490)
    assert len(page.evaluate('messages'))==1,(mode,page.evaluate('messages'),errors)
-   assert page.evaluate("field.inputMode==='none' && document.body.innerText.includes('K2')")
-   page.evaluate("YTCarPlayer.keyboardState('K4')")
-   assert page.evaluate("document.body.innerText.includes('K4')")
+   assert page.evaluate("field.inputMode==='none' && !document.body.innerText.match(/K[0-9]/)")
+   page.evaluate("YTCarPlayer.acknowledgeInput()")
+   assert page.evaluate("!document.body.innerText.match(/K[0-9]/)")
    page.evaluate("YTCarPlayer.cancelSearch()")
    assert page.evaluate("!field.hasAttribute('inputmode')")
    assert not errors,errors
@@ -159,7 +160,7 @@ with sync_playwright() as p:
    if mode!="instant":assert page.evaluate("window.tapped"),mode
    if mode=='swapAfterOpen':page.evaluate("replaceBox()")
    if mode in ['transition','leaveYT']:
-    page.evaluate("YTCarPlayer.keyboardState('K7')")
+    page.evaluate("YTCarPlayer.acknowledgeInput()")
     page.evaluate("document.dispatchEvent(new Event('yt-navigate-start'))")
     if mode=='leaveYT':page.evaluate('field.remove()')
     page.wait_for_timeout(320)

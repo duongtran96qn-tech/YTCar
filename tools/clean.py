@@ -201,7 +201,7 @@ strings.write_text(strings.read_text().replace("Google, Waze, VTV","Google, VTV"
 yml = root/"apktool.yml"
 version = yml.read_text()
 assert "versionCode: 1\n" in version and "versionName: 0.1.1\n" in version
-yml.write_text(version.replace("versionCode: 1\n","versionCode: 10\n").replace("versionName: 0.1.1\n","versionName: 0.1.10\n"))
+yml.write_text(version.replace("versionCode: 1\n","versionCode: 11\n").replace("versionName: 0.1.1\n","versionName: 0.1.11\n"))
 
 # Verify classes, method calls and field reads against the pre-edit symbol table.
 def symbols(src):

@@ -1,8 +1,8 @@
-name: YTCar AA search test
+name: YTCar 0.1.11
 on:
   workflow_dispatch:
   push:
-    branches: [aa-search-ack]
+    branches: [ytcar-0.1.11]
     paths:
       - '*.apk'
       - 'tools/recover.sh'
@@ -76,7 +76,7 @@ jobs:
   sign:
     name: Sign and verify YTCar
     needs: recover
-    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/aa-search-ack'
+    if: github.repository == 'duongtran96qn-tech/YTCar' && github.ref == 'refs/heads/ytcar-0.1.11'
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 5
@@ -104,7 +104,7 @@ jobs:
             exit 1
           fi
           grep -E '^(package: name=|sdkVersion:|targetSdkVersion:)' "$RUNNER_TEMP/badging"
-          grep -q "versionCode='10'.*versionName='0.1.10'" "$RUNNER_TEMP/badging"
+          grep -q "versionCode='11'.*versionName='0.1.11'" "$RUNNER_TEMP/badging"
           "$tools/zipalign" -P 16 -f 4 input/YTCar-unsigned.apk aligned.apk
 
       - name: Sign with the YTCar release keystore
@@ -125,12 +125,12 @@ jobs:
           apksigner sign --ks "$store" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out YTCar-AA-test-0.1.10.apk aligned.apk
+            --out YTCar-0.1.11.apk aligned.apk
 
       - name: Verify alignment, signature and signing certificate
         run: |
           set -euo pipefail
-          apk=YTCar-AA-test-0.1.10.apk
+          apk=YTCar-0.1.11.apk
           zipalign -c -P 16 4 "$apk"
           unzip -tq "$apk"
           apksigner verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/verification"
@@ -145,7 +145,7 @@ jobs:
       - name: Upload the verified APK without a ZIP wrapper
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: YTCar-AA-test-0.1.10.apk
+          path: YTCar-0.1.11.apk
           archive: false
           if-no-files-found: error
 
@@ -163,7 +163,7 @@ jobs:
           sparse-checkout: tools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: YTCar-AA-test-0.1.10.apk
+          name: YTCar-0.1.11.apk
           path: input
           skip-decompress: true
           digest-mismatch: error

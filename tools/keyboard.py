@@ -1,4 +1,4 @@
-"""AA test: retain CarEditable for the host, leave search UI to the page."""
+"""Android Auto: retain CarEditable for the host, leave search UI to the page."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from performance import once
@@ -98,7 +98,7 @@ def patch_keyboard(root,c):
     c["ui/PlayerScreen"]=once(c["ui/PlayerScreen"],marker,marker.replace("    invoke-direct", """    const-string v0, "window.YTCarPlayer && window.YTCarPlayer.cancelSearch()"
     invoke-direct {p0, v0}, Lcom/otonoj1301/ytcar/ui/PlayerScreen;->javascript(Ljava/lang/String;)V
     invoke-direct"""))
-    s=once(s,"    setBackground: setBackground,", """    keyboardState: keyboardState,
+    s=once(s,"    setBackground: setBackground,", """    acknowledgeInput: cancelAck,
     cancelSearch: function () { resetSearch(true); },
     setBackground: setBackground,""")
     s=once(s,"    background = !!enabled;", "    if (enabled) dismissInput();\n    background = !!enabled;")
@@ -116,7 +116,7 @@ def patch_keyboard(root,c):
     if-eqz v2, :ordinary_editor
     instance-of v2, v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
     if-eqz v2, :ordinary_editor
-    const-string v2, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K7')"
+    const-string v2, "window.YTCarPlayer && window.YTCarPlayer.acknowledgeInput()"
     const/4 v4, 0x0
     invoke-virtual {v3, v2, v4}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
     check-cast v1, Lcom/otonoj1301/ytcar/car/YTCarActivity;
@@ -140,14 +140,14 @@ def patch_keyboard(root,c):
     move-result-object v0
     check-cast p1, Lcom/otonoj1301/ytcar/car/CarTextInput;
     invoke-virtual {p1, v0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->queueSearchInput(Lcom/google/android/gms/car/input/InputManager;)V
-    iput-object p2, p1, Lcom/otonoj1301/ytcar/car/CarTextInput;->statusWeb:Landroid/webkit/WebView;
+    iput-object p2, p1, Lcom/otonoj1301/ytcar/car/CarTextInput;->inputWeb:Landroid/webkit/WebView;
     return-void
 .end method
 """
     key="car/CarTextInput"
     c[key]=once(c[key],"# direct methods",""".implements Ljava/lang/Runnable;
 .field private pendingManager:Lcom/google/android/gms/car/input/InputManager;
-.field private verifyAgain:Z\n.field public statusWeb:Landroid/webkit/WebView;
+.field private verifyAgain:Z\n.field public inputWeb:Landroid/webkit/WebView;
 
 # direct methods""")
     # Wait for WebView to finish the tap and for the previously GONE editor
@@ -156,7 +156,7 @@ def patch_keyboard(root,c):
 .method public cancelPendingInput()V
     .locals 1
     const/4 v0, 0x0
-    iput-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->statusWeb:Landroid/webkit/WebView;
+    iput-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->inputWeb:Landroid/webkit/WebView;
     iput-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->pendingManager:Lcom/google/android/gms/car/input/InputManager;
     invoke-virtual {p0, p0}, Landroid/view/View;->removeCallbacks(Ljava/lang/Runnable;)Z
     return-void
@@ -173,15 +173,16 @@ def patch_keyboard(root,c):
     return-void
 .end method
 
-.method private showStage(Ljava/lang/String;)V
-    .locals 2
-    iget-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->statusWeb:Landroid/webkit/WebView;
+.method private acknowledgeInput()V
+    .locals 3
+    iget-object v0, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->inputWeb:Landroid/webkit/WebView;
     if-eqz v0, :done
     invoke-virtual {v0}, Landroid/view/View;->isAttachedToWindow()Z
     move-result v1
     if-eqz v1, :done
-    const/4 v1, 0x0
-    invoke-virtual {v0, p1, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
+    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.acknowledgeInput()"
+    const/4 v2, 0x0
+    invoke-virtual {v0, v1, v2}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
     :done
     return-void
 .end method
@@ -200,8 +201,7 @@ def patch_keyboard(root,c):
     invoke-interface {v0}, Lcom/google/android/gms/car/input/InputManager;->isValid()Z
     move-result v1
     if-nez v1, :valid_manager
-    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K8')"
-    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->acknowledgeInput()V
     goto :retry
     :valid_manager
     invoke-virtual {p0}, Landroid/view/View;->isFocused()Z
@@ -213,12 +213,10 @@ def patch_keyboard(root,c):
     invoke-interface {v0, p0}, Lcom/google/android/gms/car/input/InputManager;->isCurrentCarEditable(Lcom/google/android/gms/car/input/CarEditable;)Z
     move-result v1
     if-eqz v1, :focus
-    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K4')"
-    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->acknowledgeInput()V
     goto :done
     :focus
-    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K3')"
-    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->acknowledgeInput()V
     invoke-virtual {p0}, Landroid/view/View;->requestFocus()Z
     move-result v1
     if-eqz v1, :retry
@@ -226,15 +224,13 @@ def patch_keyboard(root,c):
     move-result v1
     if-eqz v1, :retry
     invoke-interface {v0, p0}, Lcom/google/android/gms/car/input/InputManager;->startInput(Lcom/google/android/gms/car/input/CarEditable;)V
-    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K5')"
-    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->acknowledgeInput()V
     :try_end
     .catch Ljava/lang/IllegalStateException; {:try_start .. :try_end} :transient
     goto :retry
     :transient
     move-exception v1
-    const-string v1, "window.YTCarPlayer && window.YTCarPlayer.keyboardState('K6')"
-    invoke-direct {p0, v1}, Lcom/otonoj1301/ytcar/car/CarTextInput;->showStage(Ljava/lang/String;)V
+    invoke-direct {p0}, Lcom/otonoj1301/ytcar/car/CarTextInput;->acknowledgeInput()V
     :retry
     iget-boolean v1, p0, Lcom/otonoj1301/ytcar/car/CarTextInput;->verifyAgain:Z
     if-nez v1, :done

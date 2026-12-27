@@ -34,7 +34,7 @@
     searchTimer = null;
   }
   // Keep the web field editable, but leave the soft keyboard to the AA host.
-  var reserved = null, oldMode = null, badge = null, badgeTimer = null;
+  var reserved = null, oldMode = null;
   function releaseIME() {
     if (reserved && reserved.getAttribute('inputmode') === 'none') {
       if (oldMode === null) reserved.removeAttribute('inputmode');
@@ -49,7 +49,6 @@
     reserved = e;
     e.setAttribute('inputmode','none');
   }
-  // Local, short-lived status only. Never place a query, URL or typed text here.
   var ackTimer = null, armTimer = null;
   function cancelAck() {
     if (ackTimer !== null) window.clearTimeout(ackTimer);
@@ -58,19 +57,6 @@
   function cancelArm() {
     if (armTimer !== null) window.clearTimeout(armTimer);
     armTimer = null;
-  }
-  function keyboardState(code) {
-    if (/^K[345678]$/.test(code)) cancelAck();
-    if (!window.__YTCarCarMode || !document.createElement || !document.body ||
-        !/^K[0-9]$/.test(code) || !specialSite()) return;
-    if (!badge || !badge.isConnected) {
-      badge = document.createElement('span');
-      badge.style.cssText = 'position:fixed!important;top:54px!important;right:8px!important;z-index:2147483647!important;background:#15243c!important;color:white!important;font:600 15px sans-serif!important;padding:4px 9px!important;border-radius:6px!important;pointer-events:none!important';
-      document.body.appendChild(badge);
-    }
-    badge.textContent = code;
-    window.clearTimeout(badgeTimer);
-    badgeTimer = window.setTimeout(function(){ if (badge) badge.remove(); badge=null; },4200);
   }
   function resetSearch(blur) {
     cancelAck();
@@ -83,13 +69,11 @@
     ytCheck = null;
     var old = webField;
     webField = null;
-    if (blur && old) keyboardState('K0');
     if (blur && old && document.activeElement === old) old.blur();
   }
   function dismissInput() {
     var hadEditor = !!webField;
     resetSearch(false);
-    if (hadEditor) keyboardState('K0');
     if (hadEditor) emit({kind:'input', dismissInput:true});
   }
   function specialSite() {
@@ -104,7 +88,6 @@
   function sendEditor(e, retry) {
     var special = needsSearchFocus(e);
     cancelAck();
-    if (special) keyboardState(retry ? 'K9' : 'K2');
     if (special && !retry) {
       ackTimer = window.setTimeout(function() {
         ackTimer = null;
@@ -254,7 +237,6 @@
         nextTap.kind = 2;
         nextTap.before = candidates();
       }
-      if (specialSite() && (nextTap.kind === 2 || needsSearchFocus(e))) keyboardState('K1');
       if (reserved && reserved !== e && !webField) releaseIME();
       reserveIME(e);
       nextTap.at = Date.now();
